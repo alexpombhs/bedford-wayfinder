@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera, GeoJSONSource, Layer, Map, Marker } from '@maplibre/maplibre-react-native';
@@ -13,6 +13,7 @@ import { useAudioTour } from '../src/context/AudioTourContext';
 const styleUrl = process.env.EXPO_PUBLIC_MAP_STYLE_URL || 'https://tiles.openfreemap.org/styles/liberty';
 
 export default function ExploreMap() {
+  const { start, mode, longitude, latitude } = useLocalSearchParams<{ start?: string; mode?: string; longitude?: string; latitude?: string }>();
   const { sites, plan } = useTour();
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraRef>(null);
@@ -98,7 +99,7 @@ export default function ExploreMap() {
         <Text style={styles.kicker}>BEDFORD  /  WAYFINDER</Text>
         <Text style={styles.title}>Explore Historic Bedford</Text>
         <Text style={styles.helper}>Tap a marker to discover a place, or choose your own stops for a guided tour.</Text>
-        <Pressable style={styles.cta} onPress={() => router.push('/tour-builder')} accessibilityRole="button">
+        <Pressable style={styles.cta} onPress={() => router.push({ pathname: '/tour-builder', params: { start, mode, longitude, latitude } })} accessibilityRole="button">
           <Text style={styles.ctaText}>Start My Guided Tour  →</Text>
         </Pressable>
       </View>

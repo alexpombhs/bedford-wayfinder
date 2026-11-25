@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomNav, wf } from '../src/components/WayfinderUI';
+import { MassachusettsAddressAutocomplete, type MassachusettsAddress } from '../src/components/molecules/MassachusettsAddressAutocomplete';
 
 type TravelMode = 'Walk' | 'Bike' | 'Drive';
 
 export default function Home() {
   const [mode, setMode] = useState<TravelMode>('Walk');
   const [startAddress, setStartAddress] = useState('');
+  const [origin, setOrigin] = useState<MassachusettsAddress | null>(null);
+  const tourParams = { start: startAddress, mode: mode.toLowerCase(), ...(origin ? { longitude: String(origin.coordinates[0]), latitude: String(origin.coordinates[1]) } : {}) };
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Text style={styles.brand}>BEDFORD  /  WAYFINDER</Text>
         <Text style={styles.title}>Historic Trails</Text>
         <Text style={styles.subtitle}>Explore Bedford one story at a time.</Text>
@@ -27,19 +30,14 @@ export default function Home() {
           })}
         </View>
 
-        <View style={styles.search}>
-          <Text style={styles.searchIcon}>⌕</Text>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Tour starting address or landmark"
-            value={startAddress}
-            onChangeText={setStartAddress}
-            onSubmitEditing={() => router.push({ pathname: '/tour-builder', params: { start: startAddress, mode: mode.toLowerCase() } })}
-            placeholderTextColor={wf.muted}
-          />
-        </View>
+        <MassachusettsAddressAutocomplete
+          value={startAddress}
+          onChangeText={(text) => { setStartAddress(text); setOrigin(null); }}
+          onSelect={(choice) => { setStartAddress(choice.label); setOrigin(choice); }}
+          selected={origin !== null}
+        />
 
-        <Pressable style={styles.createTour} onPress={() => router.push({ pathname: '/map', params: { start: startAddress, mode: mode.toLowerCase() } })}>
+        <Pressable style={styles.createTour} onPress={() => router.push({ pathname: '/map', params: tourParams })}>
           <Text style={styles.createTourLabel}>Start My Guided Tour  →</Text>
         </Pressable>
 

@@ -5,9 +5,8 @@ import type { LngLat } from '../../services/inAppRouting';
 import { wf } from '../WayfinderUI';
 
 /**
- * Atomic location-picker adapter for Expo React Native, using MUI-style
- * TextField/Autocomplete behaviors without web-only @mui/material.
- * Photon searches are spatially bounded and then filtered to Massachusetts.
+ * Shared starting-point picker. Photon searches are bounded and filtered to
+ * 20 miles from Bedford, MA.
  */
 export type MassachusettsAddress = { label: string; coordinates: LngLat };
 
@@ -20,20 +19,34 @@ type PhotonFeature = {
 };
 
 const endpoint = 'https://photon.komoot.io/api/';
-const bounds = [-73.51, 41.18, -69.92, 42.90] as const;
-const isMassachusetts = (feature: PhotonFeature) => {
-  const state = feature.properties?.state?.trim().toLowerCase();
+const center = { lon: -71.276, lat: 42.4906 };
+const radiusMiles = 20;
+// A bounding box contains the circle; the distance check below removes its corners.
+const bounds = [-71.68, 42.20, -70.87, 42.781] as const;
+const streetAbbreviations: Record<string, string> = {
+  rd: 'Road', st: 'Street', ave: 'Avenue', blvd: 'Boulevard',
+  dr: 'Drive', ln: 'Lane', ct: 'Court', cir: 'Circle', pkwy: 'Parkway',
+  pl: 'Place', hwy: 'Highway', ter: 'Terrace',
+};
+const expandStreetAbbreviations = (query: string) => query.replace(
+  /\b(rd|st|ave|blvd|dr|ln|ct|cir|pkwy|pl|hwy|ter)\b\.?/gi,
+  match => streetAbbreviations[match.replace(/\.$/, '').toLowerCase()],
+);
+const isNearby = (feature: PhotonFeature) => {
   const [lon, lat] = feature.geometry?.coordinates ?? [];
-  return (state === 'massachusetts' || state === 'ma') &&
-    Number.isFinite(lon) && Number.isFinite(lat) &&
-    lon! >= bounds[0] && lon! <= bounds[2] &&
-    lat! >= bounds[1] && lat! <= bounds[3];
+  if (typeof lon !== 'number' || typeof lat !== 'number' || !Number.isFinite(lon) || !Number.isFinite(lat)) return false;
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  const latDelta = radians(lat - center.lat);
+  const lonDelta = radians(lon - center.lon);
+  const a = Math.sin(latDelta / 2) ** 2 + Math.cos(radians(center.lat)) * Math.cos(radians(lat)) * Math.sin(lonDelta / 2) ** 2;
+  return 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) <= radiusMiles;
 };
 
 function formatResult(feature: PhotonFeature) {
   const p = feature.properties ?? {};
   const street = [p.housenumber, p.street].filter(Boolean).join(' ').trim();
-  const pieces = [street || p.name, p.city, 'MA', p.postcode].filter(Boolean);
+  const state = p.state === 'Massachusetts' ? 'MA' : p.state;
+  const pieces = [p.name, street, p.city, state, p.postcode].filter(Boolean);
   return [...new Set(pieces)].join(', ');
 }
 
@@ -50,6 +63,7 @@ export function MassachusettsAddressAutocomplete({
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const sequence = useRef(0);
+  const inputRef = useRef<React.ElementRef<typeof TextInput>>(null);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (blurTimer.current) clearTimeout(blurTimer.current); }, []);
@@ -64,25 +78,26 @@ export function MassachusettsAddressAutocomplete({
     }
 
     const controller = new AbortController();
+    setResults([]);
+    setMessage('');
+    setLoading(true);
     const timer = setTimeout(async () => {
-      setLoading(true);
-      setMessage('');
       try {
         const params = new URLSearchParams({
-          q: value.trim(), lon: '-71.276', lat: '42.4906',
-          bbox: bounds.join(','), countrycode: 'US', limit: '10', lang: 'en',
+          q: expandStreetAbbreviations(value.trim()), lon: String(center.lon), lat: String(center.lat),
+          bbox: bounds.join(','), countrycode: 'US', limit: '20', lang: 'en',
         });
         const response = await fetch(endpoint + '?' + params.toString(), { signal: controller.signal });
         if (!response.ok) throw new Error('Search temporarily unavailable');
         const data: { features?: PhotonFeature[] } = await response.json();
         if (requestId !== sequence.current) return;
         const filtered = (data.features ?? [])
-          .filter(isMassachusetts)
+          .filter(isNearby)
           .map(feature => ({ label: formatResult(feature), coordinates: feature.geometry!.coordinates! as LngLat }))
           .filter(item => !!item.label);
         const unique = filtered.filter((item, index, array) => array.findIndex(other => other.label === item.label) === index);
         setResults(unique.slice(0, 6));
-        if (!unique.length) setMessage('No Massachusetts matches found. Try a street, town, or landmark name.');
+        if (!unique.length) setMessage('No matches within 20 miles of Bedford. Try a street, town, or landmark name.');
       } catch {
         if (!controller.signal.aborted && requestId === sequence.current) {
           setResults([]);
@@ -100,6 +115,7 @@ export function MassachusettsAddressAutocomplete({
       <View style={[styles.field, focused && styles.focusField]}>
         <Ionicons name="search-outline" color={wf.primary} size={20} />
         <TextInput
+          ref={inputRef}
           style={styles.input}
           value={value}
           onChangeText={onChangeText}
@@ -111,6 +127,21 @@ export function MassachusettsAddressAutocomplete({
           autoCorrect={false}
           accessibilityLabel="Enter your starting point"
         />
+        {!!value && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear starting address"
+            hitSlop={10}
+            onPress={() => {
+              onChangeText('');
+              if (blurTimer.current) clearTimeout(blurTimer.current);
+              setFocused(true);
+              inputRef.current?.focus();
+            }}
+          >
+            <Ionicons name="close-circle" color={wf.muted} size={20} />
+          </Pressable>
+        )}
         {selected && <Ionicons name="checkmark-circle" color={wf.blue} size={20} />}
       </View>
       {focused && !selected && value.trim().length >= 3 && (
@@ -118,7 +149,7 @@ export function MassachusettsAddressAutocomplete({
           {loading && (
             <View style={styles.status}>
               <ActivityIndicator size="small" color={wf.blue} />
-              <Text style={styles.message}>Searching Massachusetts…</Text>
+              <Text style={styles.message}>Searching near Bedford…</Text>
             </View>
           )}
           {!loading && results.map((choice, index) => (
@@ -131,6 +162,7 @@ export function MassachusettsAddressAutocomplete({
                 onSelect(choice);
                 setResults([]);
                 setFocused(false);
+                inputRef.current?.blur();
               }}
             >
               <Ionicons name="location-outline" color={wf.blue} size={19} />
@@ -140,17 +172,17 @@ export function MassachusettsAddressAutocomplete({
           {!loading && !!message && <Text style={styles.message}>{message}</Text>}
         </View>
       )}
-      <Text style={styles.help}>Select a suggestion to set your starting point in Massachusetts.</Text>
+      <Text style={styles.help}>Select a starting point within 20 miles of Bedford.</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: { gap: 6 },
+  wrapper: { gap: 6, zIndex: 10 },
   field: { flexDirection: 'row', alignItems: 'center', gap: 9, height: 48, borderRadius: 12, borderWidth: 1, borderColor: wf.border, backgroundColor: wf.surface, paddingHorizontal: 12 },
   focusField: { borderColor: wf.blue },
   input: { flex: 1, minWidth: 0, fontSize: 14, color: wf.ink, paddingVertical: 0 },
-  results: { backgroundColor: wf.surface, borderWidth: 1, borderColor: wf.border, borderRadius: 12, overflow: 'hidden' },
+  results: { position: 'absolute', top: 52, left: 0, right: 0, zIndex: 11, elevation: 8, backgroundColor: wf.surface, borderWidth: 1, borderColor: wf.border, borderRadius: 12, overflow: 'hidden' },
   status: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 },
   result: { minHeight: 46, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: wf.border, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 9 },
   resultText: { flex: 1, color: wf.ink, fontSize: 13, lineHeight: 18 },

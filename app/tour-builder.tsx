@@ -6,14 +6,19 @@ import { Ionicons } from '@react-native-vector-icons/ionicons';
 import { BottomNav, wf } from '../src/components/WayfinderUI';
 import { useTour } from '../src/context/TourContext';
 import type { DirectionsMode } from '../src/services/demoTour';
-import { MassachusettsAddressAutocomplete, type MassachusettsAddress } from '../src/components/atoms/MassachusettsAddressAutocomplete';
+import { MassachusettsAddressAutocomplete, type MassachusettsAddress } from '../src/components/molecules/MassachusettsAddressAutocomplete';
 
 export default function TourBuilder() {
-  const { start, mode: requestedMode, preset } = useLocalSearchParams<{ start?: string; mode?: string; preset?: string }>();
+  const { start, mode: requestedMode, preset, longitude, latitude } = useLocalSearchParams<{ start?: string; mode?: string; preset?: string; longitude?: string; latitude?: string }>();
   const { sites, createTour, busy, progress, error } = useTour();
   const [selected, setSelected] = useState<string[]>(preset === 'all' ? sites.map(site => site.id) : []);
   const [address, setAddress] = useState(typeof start === 'string' ? start : '');
-  const [selectedOrigin, setSelectedOrigin] = useState<MassachusettsAddress | null>(null);
+  const [selectedOrigin, setSelectedOrigin] = useState<MassachusettsAddress | null>(() => {
+    const lon = Number(longitude);
+    const lat = Number(latitude);
+    return start && longitude && latitude && Number.isFinite(lon) && Number.isFinite(lat)
+      ? { label: start, coordinates: [lon, lat] } : null;
+  });
   const [mode, setMode] = useState<DirectionsMode>(
     requestedMode === 'bike' || requestedMode === 'cycling' ? 'cycling' :
     requestedMode === 'drive' || requestedMode === 'driving' ? 'driving' : 'walking'
@@ -94,7 +99,7 @@ export default function TourBuilder() {
         </Pressable>
         {busy && <Text style={styles.note}>{progress}</Text>}
         {!!error && <Text style={styles.error}>{error}</Text>}
-        <Text style={styles.note}>Select one or more places. You can add more locations as the Wayfinder collection grows. The location search is limited to Massachusetts. GPS is requested only if you choose your current location.</Text>
+        <Text style={styles.note}>Select one or more places. You can add more locations as the Wayfinder collection grows. The location search covers 20 miles around Bedford. GPS is requested only if you choose your current location.</Text>
       </ScrollView>
       <BottomNav active="explore" />
     </SafeAreaView>
